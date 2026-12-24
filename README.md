@@ -12,23 +12,45 @@ A zero-dependency C++20 terminal word processor modeled after **Microsoft Word f
   - `.txt` — plain text import/export.
 - **Editing Essentials**: word wrap within margins, `F8` EXTEND selection (and `Shift+Arrows`), Scrap clipboard (Copy / Cut / Paste), Insert/Overtype mode, multi-level Undo, Search & Replace, Jump to Line, Margins dialog, Print Preview, and Word Count statistics.
 
+## Requirements
+
+- C++20 compiler (`g++`) and `make`
+- POSIX terminal (Linux / macOS / BSD)
+
 ## Build & Run
 
-Following `repo-layout.txt`:
+Following [repo-layout.txt](repo-layout.txt):
 
 ```sh
-make          # build release binary -> build/bin/dosword
-make debug    # build debug binary   -> build/bin/dosword-debug
-make test     # build & run tests    -> build/bin/test_dosword
-make install  # install to $(PREFIX)/bin (default: /usr/local/bin)
+make           # build release binary -> build/bin/dosword
+make debug     # build debug binary   -> build/bin/dosword-debug
+make test      # build & run tests    -> build/bin/test_dosword
+make install   # install to $(PREFIX)/bin (default: /usr/local/bin)
 make uninstall # remove installed binary
-make clean    # remove build/
+make clean     # remove build/
 ```
 
 Run with the included sample document:
 
 ```sh
 ./build/bin/dosword assets/sample.dwd
+```
+
+## Install
+
+```sh
+sudo make install                   # installs to /usr/local/bin/dosword
+make install PREFIX="$HOME/.local"  # installs to ~/.local/bin/dosword
+sudo make uninstall                 # removes installed binary
+```
+
+`DESTDIR`, `PREFIX`, `BINDIR`, and `INSTALL` can all be overridden (for example, `make install DESTDIR=/tmp/pkg PREFIX=/usr`).
+
+Once installed:
+
+```sh
+dosword [file.dwd|file.txt]
+dosword --help
 ```
 
 ## Keybindings
@@ -55,3 +77,15 @@ Run with the included sample document:
 | `Ctrl+Y` | Delete line to Scrap |
 | `Ctrl+Z` | Undo |
 | `Ctrl+Q` / `Alt+X` | Quit |
+
+## Documentation & Layout
+
+- `include/dosword/` — public headers
+- `src/` — implementation and entry point
+- `tests/` — unit and headless rendering tests
+- `assets/sample.dwd` — sample document
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — module breakdown
+
+## License
+
+MIT — see [LICENSE](LICENSE).
