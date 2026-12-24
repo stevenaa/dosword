@@ -1,0 +1,20 @@
+%%DOSWORD1%%
+@M 0 70 4 55
+@P C 0 \a01MICROSOFT WORD FOR MS-DOS 5.0 — CLONE
+@P C 0 \a02Welcome to DOSWord
+@P L 0 \a00
+@P L 0 \a00DOSWord is a self-contained C++20 terminal word processor modeled after the classic MS-DOS Word 5.0 interface, complete with double-line box-drawing borders, the ruler bar, the end-of-document \a01diamond\a00 marker, and the bottom \a01COMMAND:\a00 menu.
+@P L 0 \a00
+@P L 0 \a05Quick Key Reference:
+@P L 0 \a00  \a01ESC\a00         Open or close the Command Menu (navigate with arrows or hotkeys)
+@P L 0 \a00  \a01F1\a00          Help overlay
+@P L 0 \a00  \a01F2 / Ctrl+S\a00 Save document (.dwd preserves styles & alignment; .txt saves plain text)
+@P L 0 \a00  \a01F5 / Ctrl+O\a00 Load document from disk
+@P L 0 \a00  \a01F7\a00          Document statistics (pages, lines, words, characters)
+@P L 0 \a00  \a01F8\a00          Toggle EXTEND selection mode
+@P L 0 \a00  \a01F9\a00          Toggle ruler bar
+@P L 0 \a00  \a01F10\a00         Cycle CRT theme (Classic Blue / Monochrome / Amber)
+@P L 0 \a00
+@P L 1 \a04Page Two — Formatting & Printing
+@P L 0 \a00This paragraph starts after a manual page break. Try selecting text with \a01F8\a00 or \a01Shift+Arrows\a00, then press \a01Alt+B\a00 (Bold), \a01Alt+I\a00 (Italic), or \a01Alt+U\a00 (Underline).
+@P R 0 \a02— End of Sample Document —
