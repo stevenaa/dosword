@@ -31,7 +31,11 @@ TEST_BINS := $(patsubst tests/%.cpp,$(BIN_DIR)/%,$(TEST_SRCS))
 TARGET_RELEASE := $(BIN_DIR)/dosword
 TARGET_DEBUG := $(BIN_DIR)/dosword-debug
 
-.PHONY: all build debug test clean dirs
+PREFIX ?= /usr/local
+BINDIR ?= $(PREFIX)/bin
+INSTALL ?= install
+
+.PHONY: all build debug test install uninstall clean dirs
 
 all: build
 
@@ -62,6 +66,13 @@ test: $(TEST_BINS)
 		echo "Running $$t..."; \
 		./$$t || exit 1; \
 	done
+
+install: $(TARGET_RELEASE)
+	$(INSTALL) -d $(DESTDIR)$(BINDIR)
+	$(INSTALL) -m 0755 $(TARGET_RELEASE) $(DESTDIR)$(BINDIR)/dosword
+
+uninstall:
+	rm -f $(DESTDIR)$(BINDIR)/dosword
 
 clean:
 	rm -rf $(BUILD_DIR)

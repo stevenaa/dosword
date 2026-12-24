@@ -20,6 +20,8 @@ Following `repo-layout.txt`:
 make          # build release binary -> build/bin/dosword
 make debug    # build debug binary   -> build/bin/dosword-debug
 make test     # build & run tests    -> build/bin/test_dosword
+make install  # install to $(PREFIX)/bin (default: /usr/local/bin)
+make uninstall # remove installed binary
 make clean    # remove build/
 ```
 
