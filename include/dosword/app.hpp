@@ -2,6 +2,7 @@
 
 #include "dosword/editor.hpp"
 #include "dosword/screen.hpp"
+#include "dosword/spellcheck.hpp"
 #include "dosword/terminal.hpp"
 #include "dosword/types.hpp"
 
@@ -23,13 +24,24 @@ public:
     bool open_initial_file(const std::string& path);
     int run();
 
+    static std::string default_config_path();
+    bool load_settings(const std::string& path = "");
+    bool save_settings(const std::string& path = "") const;
+
     // Exposed for headless rendering/testing.
     void render_frame(Screen& screen) const;
     void handle_key(const KeyEvent& ev);
     Editor& editor() { return editor_; }
     const Editor& editor() const { return editor_; }
     AppMode mode() const { return mode_; }
+    DosTheme theme() const { return theme_; }
+    bool show_ruler() const { return show_ruler_; }
+    bool default_double_spaced() const { return default_double_spaced_; }
+    int default_left_margin() const { return default_left_margin_; }
+    int default_right_margin() const { return default_right_margin_; }
     bool should_quit() const { return quit_; }
+    SpellChecker& spell_checker() { return spell_; }
+    const SpellChecker& spell_checker() const { return spell_; }
 
 private:
     void handle_editing_key(const KeyEvent& ev);
@@ -57,15 +69,26 @@ private:
     void draw_help_overlay(Screen& screen, const ThemePalette& pal) const;
 
     void cycle_theme();
+    void toggle_ruler();
+    void toggle_double_spacing();
+    void reset_document_with_defaults();
+    void start_spell_check();
+    void advance_spell_check(DocPos from);
+    void persist_settings_if_enabled() const;
     std::string format_attr_flags() const;
 
     Editor editor_;
+    SpellChecker spell_;
     Terminal term_;
     Screen screen_;
     DosTheme theme_ = DosTheme::ClassicBlue;
     AppMode mode_ = AppMode::Editing;
     bool quit_ = false;
     bool show_ruler_ = true;
+    bool default_double_spaced_ = false;
+    int default_left_margin_ = 0;
+    int default_right_margin_ = 70;
+    std::string settings_path_;
 
     // Command Menu state
     std::vector<MenuItem> top_menu_;
@@ -84,6 +107,11 @@ private:
     int dialog_field_ = 0; // 0 = input1, 1 = input2
     bool dialog_case_sensitive_ = false;
     std::string pending_after_save_;
+
+    // Spell check state
+    SpellIssue spell_issue_;
+    std::vector<std::string> spell_suggestions_;
+    bool has_spell_issue_ = false;
 };
 
 } // namespace dosword

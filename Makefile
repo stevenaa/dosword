@@ -1,5 +1,5 @@
 CXX := g++
-CXXFLAGS_COMMON := -std=c++20 -Wall -Wextra -Wpedantic -Iinclude
+CXXFLAGS_COMMON := -std=c++20 -Wall -Wextra -Wpedantic -MMD -MP -Iinclude
 CXXFLAGS_RELEASE := $(CXXFLAGS_COMMON) -O2 -DNDEBUG
 CXXFLAGS_DEBUG := $(CXXFLAGS_COMMON) -g -O0 -DDEBUG
 
@@ -13,6 +13,7 @@ DIST_DIR := $(BUILD_DIR)/dist
 CORE_SRCS := \
 	src/document.cpp \
 	src/editor.cpp \
+	src/spellcheck.cpp \
 	src/terminal.cpp \
 	src/screen.cpp \
 	src/app.cpp
@@ -31,9 +32,11 @@ TEST_BINS := $(patsubst tests/%.cpp,$(BIN_DIR)/%,$(TEST_SRCS))
 TARGET_RELEASE := $(BIN_DIR)/dosword
 TARGET_DEBUG := $(BIN_DIR)/dosword-debug
 
-PREFIX ?= /usr/local
+PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
 INSTALL ?= install
+
+DEPS := $(patsubst %.o,%.d,$(CORE_OBJS_RELEASE) $(MAIN_OBJ_RELEASE) $(CORE_OBJS_DEBUG) $(MAIN_OBJ_DEBUG))
 
 .PHONY: all build debug test install uninstall clean dirs
 
@@ -76,3 +79,5 @@ uninstall:
 
 clean:
 	rm -rf $(BUILD_DIR)
+
+-include $(DEPS)

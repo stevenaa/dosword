@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 
 namespace dosword {
@@ -36,7 +39,154 @@ bool App::open_initial_file(const std::string& path) {
     return false;
 }
 
+std::string App::default_config_path() {
+    const char* xdg = std::getenv("XDG_CONFIG_HOME");
+    if (xdg && xdg[0] != '\0') {
+        return std::string(xdg) + "/dosword/settings.conf";
+    }
+    const char* home = std::getenv("HOME");
+    if (home && home[0] != '\0') {
+        return std::string(home) + "/.config/dosword/settings.conf";
+    }
+    return "";
+}
+
+bool App::load_settings(const std::string& path) {
+    std::string target = path.empty() ? default_config_path() : path;
+    if (target.empty()) return false;
+    settings_path_ = target;
+
+    std::ifstream in(target);
+    if (!in) return false;
+
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = line.substr(0, eq);
+        std::string val = line.substr(eq + 1);
+
+        if (key == "theme") {
+            if (val == "mono" || val == "monochrome") theme_ = DosTheme::Monochrome;
+            else if (val == "amber") theme_ = DosTheme::Amber;
+            else if (val == "blue" || val == "classic_blue") theme_ = DosTheme::ClassicBlue;
+        } else if (key == "show_ruler") {
+            show_ruler_ = (val == "1" || val == "true");
+        } else if (key == "case_sensitive") {
+            dialog_case_sensitive_ = (val == "1" || val == "true");
+        } else if (key == "double_spaced") {
+            default_double_spaced_ = (val == "1" || val == "true");
+        } else if (key == "left_margin") {
+            try {
+                default_left_margin_ = std::clamp(std::stoi(val), 0, 40);
+            } catch (...) {}
+        } else if (key == "right_margin") {
+            try {
+                default_right_margin_ = std::clamp(std::stoi(val), 20, 120);
+            } catch (...) {}
+        }
+    }
+    if (default_right_margin_ < default_left_margin_ + 20) {
+        default_right_margin_ = std::min(120, default_left_margin_ + 20);
+    }
+    auto& doc = editor_.document();
+    if (doc.filepath().empty() && !doc.dirty() && doc.line_count() == 1 && doc.paragraph(0).empty()) {
+        doc.set_margins(default_left_margin_, default_right_margin_);
+        doc.paragraph(0).double_spaced = default_double_spaced_;
+        doc.set_dirty(false);
+    }
+    return true;
+}
+
+bool App::save_settings(const std::string& path) const {
+    std::string target = path.empty() ? (settings_path_.empty() ? default_config_path() : settings_path_) : path;
+    if (target.empty()) return false;
+
+    std::error_code ec;
+    std::filesystem::path fs_path(target);
+    if (fs_path.has_parent_path()) {
+        std::filesystem::create_directories(fs_path.parent_path(), ec);
+        if (ec) return false;
+    }
+
+    std::ofstream out(target, std::ios::trunc);
+    if (!out) return false;
+
+    const char* theme_name = "blue";
+    switch (theme_) {
+        case DosTheme::ClassicBlue: theme_name = "blue"; break;
+        case DosTheme::Monochrome: theme_name = "mono"; break;
+        case DosTheme::Amber: theme_name = "amber"; break;
+    }
+
+    out << "theme=" << theme_name << "\n";
+    out << "show_ruler=" << (show_ruler_ ? 1 : 0) << "\n";
+    out << "case_sensitive=" << (dialog_case_sensitive_ ? 1 : 0) << "\n";
+    out << "double_spaced=" << (default_double_spaced_ ? 1 : 0) << "\n";
+    out << "left_margin=" << default_left_margin_ << "\n";
+    out << "right_margin=" << default_right_margin_ << "\n";
+    return out.good();
+}
+
+void App::persist_settings_if_enabled() const {
+    if (!settings_path_.empty()) {
+        save_settings(settings_path_);
+    }
+}
+
+void App::toggle_ruler() {
+    show_ruler_ = !show_ruler_;
+    persist_settings_if_enabled();
+    editor_.set_status_message(show_ruler_ ? "Ruler ON." : "Ruler OFF.");
+}
+
+void App::toggle_double_spacing() {
+    editor_.toggle_double_spacing();
+    default_double_spaced_ = editor_.document().paragraph(editor_.cursor().line).double_spaced;
+    persist_settings_if_enabled();
+}
+
+void App::reset_document_with_defaults() {
+    editor_.reset_document();
+    auto& doc = editor_.document();
+    doc.set_margins(default_left_margin_, default_right_margin_);
+    doc.paragraph(0).double_spaced = default_double_spaced_;
+    doc.set_dirty(false);
+}
+
+void App::start_spell_check() {
+    if (!spell_.is_loaded()) {
+        spell_.load_system_dictionary();
+        spell_.load_user_dictionary(SpellChecker::default_user_dict_path());
+    }
+    if (spell_.dictionary_size() == 0) {
+        editor_.set_status_message("No dictionary found (/usr/share/dict/words).");
+        return;
+    }
+    advance_spell_check(editor_.cursor());
+}
+
+void App::advance_spell_check(DocPos from) {
+    SpellIssue issue;
+    if (!spell_.find_next_issue(editor_.document(), from, issue)) {
+        has_spell_issue_ = false;
+        spell_suggestions_.clear();
+        close_dialog();
+        editor_.set_status_message("Spell check complete — no misspellings found.");
+        return;
+    }
+    spell_issue_ = issue;
+    spell_suggestions_ = spell_.suggest(issue.word, 5);
+    has_spell_issue_ = true;
+    editor_.set_cursor(issue.start, false);
+    editor_.set_cursor(issue.end, true);
+    open_dialog(DialogKind::SpellCheck, "SPELL CHECK");
+}
+
 int App::run() {
+    load_settings();
     if (!term_.init()) {
         std::fprintf(stderr, "dosword: interactive terminal (TTY) required.\n");
         return 1;
@@ -54,6 +204,7 @@ int App::run() {
         handle_key(ev);
     }
 
+    persist_settings_if_enabled();
     term_.shutdown();
     return 0;
 }
@@ -124,11 +275,13 @@ void App::handle_editing_key(const KeyEvent& ev) {
             editor_.toggle_extend_mode();
             return;
         case KeyCode::F9:
-            show_ruler_ = !show_ruler_;
-            editor_.set_status_message(show_ruler_ ? "Ruler ON." : "Ruler OFF.");
+            toggle_ruler();
             return;
         case KeyCode::F10:
             cycle_theme();
+            return;
+        case KeyCode::F11:
+            start_spell_check();
             return;
         case KeyCode::CtrlQ:
         case KeyCode::AltX:
@@ -139,7 +292,7 @@ void App::handle_editing_key(const KeyEvent& ev) {
             }
             return;
         case KeyCode::CtrlN:
-            editor_.reset_document();
+            reset_document_with_defaults();
             return;
         case KeyCode::CtrlA:
             editor_.select_all();
@@ -173,6 +326,9 @@ void App::handle_editing_key(const KeyEvent& ev) {
         case KeyCode::AltJ:
             editor_.set_alignment(Alignment::Justify);
             editor_.set_status_message("Paragraph Justified.");
+            return;
+        case KeyCode::AltD:
+            toggle_double_spacing();
             return;
         case KeyCode::CtrlC:
             editor_.copy_to_scrap();
@@ -355,6 +511,7 @@ void App::execute_menu_item(int index) {
             {"Center",    'C', "Align paragraph Center."},
             {"Right",     'R', "Align paragraph Right."},
             {"Justify",   'J', "Justify paragraph."},
+            {"DoubleSpc", 'D', "Toggle double line spacing on paragraph(s)."},
             {"Margins",   'M', "Configure left/right margins."},
         });
     } else if (label == "Help") {
@@ -371,6 +528,7 @@ void App::execute_menu_item(int index) {
             {"Ruler", 'R', "Toggle ruler bar."},
             {"Theme", 'T', "Cycle Blue / Monochrome / Amber CRT theme."},
             {"Stats", 'S', "Show word/line/character/page count."},
+            {"Check", 'C', "Run interactive spell check on the document."},
             {"About", 'A', "About DOSWord."},
         });
     } else if (label == "Print") {
@@ -413,6 +571,7 @@ void App::execute_submenu_item(const std::string& menu, int index) {
         else if (label == "Center") editor_.set_alignment(Alignment::Center);
         else if (label == "Right") editor_.set_alignment(Alignment::Right);
         else if (label == "Justify") editor_.set_alignment(Alignment::Justify);
+        else if (label == "DoubleSpc") toggle_double_spacing();
         else if (label == "Margins") {
             open_dialog(DialogKind::Margins, "MARGINS",
                         std::to_string(editor_.document().left_margin()),
@@ -423,12 +582,13 @@ void App::execute_submenu_item(const std::string& menu, int index) {
         else if (label == "PageBreak") editor_.toggle_page_break();
     } else if (menu == "Options") {
         if (label == "Ruler") {
-            show_ruler_ = !show_ruler_;
-            editor_.set_status_message(show_ruler_ ? "Ruler ON." : "Ruler OFF.");
+            toggle_ruler();
         } else if (label == "Theme") {
             cycle_theme();
         } else if (label == "Stats") {
             open_dialog(DialogKind::WordCount, "DOCUMENT STATISTICS");
+        } else if (label == "Check") {
+            start_spell_check();
         } else if (label == "About") {
             open_dialog(DialogKind::About, "ABOUT DOSWORD");
         }
@@ -450,7 +610,7 @@ void App::execute_submenu_item(const std::string& menu, int index) {
         } else if (label == "SaveAs") {
             open_dialog(DialogKind::SaveAs, "TRANSFER SAVE AS", editor_.document().filepath());
         } else if (label == "Clear") {
-            editor_.reset_document();
+            reset_document_with_defaults();
         }
     }
 }
@@ -486,6 +646,54 @@ void App::handle_dialog_key(const KeyEvent& ev) {
             }
         } else if (ev.code == KeyCode::Enter) {
             quit_ = true;
+        }
+        return;
+    }
+
+    if (dialog_kind_ == DialogKind::SpellCheck) {
+        if (ev.code == KeyCode::Enter) {
+            close_dialog();
+            return;
+        }
+        if (ev.code == KeyCode::Char && has_spell_issue_) {
+            if (ev.ch >= '1' && ev.ch <= '5') {
+                std::size_t idx = static_cast<std::size_t>(ev.ch - '1');
+                if (idx < spell_suggestions_.size()) {
+                    const std::string& rep = spell_suggestions_[idx];
+                    editor_.push_undo();
+                    editor_.document().erase_range(spell_issue_.start, spell_issue_.end);
+                    std::vector<Paragraph> frag(1);
+                    CharAttr inherit = CharAttr::None;
+                    const auto& p = editor_.document().paragraph(spell_issue_.start.line);
+                    if (spell_issue_.start.col < p.chars.size()) {
+                        inherit = p.chars[spell_issue_.start.col].attr;
+                    }
+                    for (char c : rep) {
+                        frag[0].chars.push_back({c, inherit});
+                    }
+                    editor_.document().insert_fragment(spell_issue_.start, frag);
+                    DocPos next_from{spell_issue_.start.line, spell_issue_.start.col + rep.size()};
+                    editor_.set_cursor(next_from, false);
+                    advance_spell_check(next_from);
+                    return;
+                }
+            }
+            char uc = static_cast<char>(std::toupper(static_cast<unsigned char>(ev.ch)));
+            if (uc == 'I') {
+                spell_.ignore_word(spell_issue_.word);
+                advance_spell_check(spell_issue_.end);
+                return;
+            }
+            if (uc == 'A') {
+                spell_.add_word(spell_issue_.word,
+                                settings_path_.empty() ? "" : SpellChecker::default_user_dict_path());
+                advance_spell_check(spell_issue_.end);
+                return;
+            }
+            if (uc == 'N') {
+                advance_spell_check(spell_issue_.end);
+                return;
+            }
         }
         return;
     }
@@ -585,6 +793,9 @@ void App::submit_dialog() {
                 int l = std::stoi(dialog_input1_);
                 int r = std::stoi(dialog_input2_);
                 editor_.document().set_margins(l, r);
+                default_left_margin_ = editor_.document().left_margin();
+                default_right_margin_ = editor_.document().right_margin();
+                persist_settings_if_enabled();
                 editor_.set_status_message("Margins updated: " +
                     std::to_string(editor_.document().left_margin()) + " .. " +
                     std::to_string(editor_.document().right_margin()));
@@ -621,6 +832,7 @@ void App::cycle_theme() {
             editor_.set_status_message("Theme: Classic Blue (Word 5.0).");
             break;
     }
+    persist_settings_if_enabled();
 }
 
 std::string App::format_attr_flags() const {
@@ -750,6 +962,9 @@ void App::draw_document_body(Screen& screen, const ThemePalette& pal, int inner_
         }
 
         const VisualRow& vr = rows[idx];
+        if (vr.is_spacing_blank) {
+            continue;
+        }
         const Paragraph& p = doc.paragraph(vr.para_index);
 
         if (vr.page_break_before) {
@@ -856,14 +1071,17 @@ void App::draw_status_bar(Screen& screen, const ThemePalette& pal) const {
     screen.fill_rect(0, y, w, 1, " ", pal.status_bar);
 
     const auto& doc = editor_.document();
+    DocumentStats st = doc.stats();
     std::size_t pg = 1 + (editor_.cursor().line / static_cast<std::size_t>(std::max(1, doc.lines_per_page())));
     std::string left = " Pg " + std::to_string(pg) +
                        "  Ln " + std::to_string(editor_.cursor().line + 1) +
                        "  Co " + std::to_string(editor_.cursor().col + 1) +
+                       "  W " + std::to_string(st.words) +
                        "   {" + (editor_.has_scrap() ? "scrap" : " ") + "}";
     screen.put_text(0, y, left, pal.status_bar);
 
     std::string right = " " + format_attr_flags() +
+                        (doc.paragraph(editor_.cursor().line).double_spaced ? "  DBL" : "") +
                         "  " + (editor_.overtype() ? "OVR" : "INS") +
                         (editor_.extend_mode() ? "  EXT" : "") +
                         "  " + doc.filename() + (doc.dirty() ? "*" : "") + " ";
@@ -874,7 +1092,8 @@ void App::draw_status_bar(Screen& screen, const ThemePalette& pal) const {
 void App::draw_dialog(Screen& screen, const ThemePalette& pal) const {
     int dw = std::min(60, screen.cols() - 4);
     int dh = (dialog_kind_ == DialogKind::PrintPreview) ? std::min(18, screen.rows() - 4) : 10;
-    if (dialog_kind_ == DialogKind::WordCount || dialog_kind_ == DialogKind::About) dh = 11;
+    if (dialog_kind_ == DialogKind::WordCount || dialog_kind_ == DialogKind::About ||
+        dialog_kind_ == DialogKind::SpellCheck) dh = 12;
     int dx = (screen.cols() - dw) / 2;
     int dy = (screen.rows() - dh) / 2;
 
@@ -928,14 +1147,38 @@ void App::draw_dialog(Screen& screen, const ThemePalette& pal) const {
         screen.put_text(dx + 4, dy + 6, "Supports .dwd rich markup and plain .txt.", pal.dialog_bg);
         screen.put_text(dx + 4, dy + dh - 2, "Press Enter or Esc to close.", pal.dialog_btn);
         screen.set_cursor(dx, dy, false);
+    } else if (dialog_kind_ == DialogKind::SpellCheck) {
+        if (has_spell_issue_) {
+            std::string header = "Misspelled: " + spell_issue_.word +
+                                 " (Ln " + std::to_string(spell_issue_.start.line + 1) +
+                                 ", Co " + std::to_string(spell_issue_.start.col + 1) + ")";
+            if (static_cast<int>(header.size()) > dw - 6) header.resize(static_cast<std::size_t>(dw - 6));
+            screen.put_text(dx + 3, dy + 2, header, pal.dialog_bg, true);
+            if (spell_suggestions_.empty()) {
+                screen.put_text(dx + 3, dy + 4, "(No suggestions found)", pal.dialog_bg);
+            } else {
+                for (std::size_t i = 0; i < spell_suggestions_.size() && i < 5; ++i) {
+                    std::string item = "[" + std::to_string(i + 1) + "] " + spell_suggestions_[i];
+                    screen.put_text(dx + 4, dy + 4 + static_cast<int>(i), item, pal.dialog_bg);
+                }
+            }
+            screen.put_text(dx + 3, dy + dh - 2, "[1-5]Fix [I]gnore [A]dd [N]ext [Esc]Close", pal.dialog_btn);
+        } else {
+            screen.put_text(dx + 3, dy + 4, "No misspellings found.", pal.dialog_bg, true);
+            screen.put_text(dx + 3, dy + dh - 2, "Press Enter or Esc to close.", pal.dialog_btn);
+        }
+        screen.set_cursor(dx, dy, false);
     } else if (dialog_kind_ == DialogKind::PrintPreview) {
         screen.put_text(dx + 3, dy + 2, "Page 1 of " + std::to_string(editor_.document().stats().pages),
                         pal.dialog_bg, true);
         int max_lines = dh - 5;
-        for (int i = 0; i < max_lines && static_cast<std::size_t>(i) < editor_.document().line_count(); ++i) {
-            std::string line = editor_.document().paragraph(static_cast<std::size_t>(i)).plain_text();
+        int row = 0;
+        for (std::size_t i = 0; row < max_lines && i < editor_.document().line_count(); ++i) {
+            const auto& p = editor_.document().paragraph(i);
+            std::string line = p.plain_text();
             if (static_cast<int>(line.size()) > dw - 6) line.resize(static_cast<std::size_t>(dw - 6));
-            screen.put_text(dx + 3, dy + 3 + i, line, pal.dialog_bg);
+            screen.put_text(dx + 3, dy + 3 + row, line, pal.dialog_bg);
+            row += p.double_spaced ? 2 : 1;
         }
         screen.put_text(dx + 3, dy + dh - 2, "Press Enter or Esc to close preview.", pal.dialog_btn);
         screen.set_cursor(dx, dy, false);
@@ -962,10 +1205,10 @@ void App::draw_help_overlay(Screen& screen, const ThemePalette& pal) const {
         "F7               Document statistics (Word/Char/Page count)",
         "F8               Toggle EXTEND selection mode",
         "F9               Toggle ruler bar",
-        "F10              Cycle theme (Classic Blue / Mono / Amber)",
+        "F10              Cycle theme   F11  Spell check",
         "Alt+B / Ctrl+B   Toggle Bold        Alt+I  Toggle Italic",
         "Alt+U / Ctrl+U   Toggle Underline   Alt+S  Toggle Strike",
-        "Alt+L/C/R/J      Align Left / Center / Right / Justify",
+        "Alt+L/C/R/J      Align L/C/R/J      Alt+D  Double spacing",
         "Ctrl+C/X/V       Copy / Cut / Paste via Scrap",
         "Ctrl+Y           Delete current line to Scrap",
         "Ctrl+Z           Undo last edit     Ctrl+Q / Alt+X  Quit",

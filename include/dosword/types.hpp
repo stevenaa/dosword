@@ -140,6 +140,7 @@ enum class DialogKind : uint8_t {
     WordCount,
     Message,
     Margins,
+    SpellCheck,
 };
 
 } // namespace dosword

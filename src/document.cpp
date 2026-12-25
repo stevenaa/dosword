@@ -143,6 +143,9 @@ std::string Document::serialize_dwd() const {
     out << kDwdMagic << "\n";
     out << "@M " << left_margin_ << " " << right_margin_ << " " << tab_width_ << " " << lines_per_page_ << "\n";
     for (const auto& p : paragraphs_) {
+        if (p.double_spaced) {
+            out << "@S 2\n";
+        }
         out << "@P " << align_to_char(p.align) << " " << (p.page_break_before ? 1 : 0) << " ";
         CharAttr cur = CharAttr::None;
         for (const auto& sc : p.chars) {
@@ -167,6 +170,7 @@ void Document::deserialize_dwd(const std::string& data) {
     std::istringstream in(data);
     std::string line;
     bool first = true;
+    bool pending_double_spaced = false;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (first) {
@@ -181,10 +185,14 @@ void Document::deserialize_dwd(const std::string& data) {
                 set_tab_width(t);
                 set_lines_per_page(lpp);
             }
+        } else if (line == "@S 2") {
+            pending_double_spaced = true;
         } else if (line.rfind("@P ", 0) == 0 && line.size() >= 7) {
             Paragraph p;
             p.align = char_to_align(line[3]);
             p.page_break_before = (line[5] == '1');
+            p.double_spaced = pending_double_spaced;
+            pending_double_spaced = false;
             CharAttr cur = CharAttr::None;
             for (std::size_t i = 7; i < line.size(); ++i) {
                 if (line[i] == '\\' && i + 1 < line.size()) {
@@ -298,6 +306,7 @@ void Document::insert_newline(DocPos pos) {
     Paragraph& cur = paragraphs_[pos.line];
     Paragraph next;
     next.align = cur.align;
+    next.double_spaced = cur.double_spaced;
     next.chars.assign(cur.chars.begin() + static_cast<std::ptrdiff_t>(pos.col), cur.chars.end());
     cur.chars.erase(cur.chars.begin() + static_cast<std::ptrdiff_t>(pos.col), cur.chars.end());
     paragraphs_.insert(paragraphs_.begin() + static_cast<std::ptrdiff_t>(pos.line + 1), std::move(next));
@@ -364,6 +373,7 @@ std::vector<Paragraph> Document::extract_range(DocPos start, DocPos end) const {
     if (start.line == end.line) {
         Paragraph p;
         p.align = paragraphs_[start.line].align;
+        p.double_spaced = paragraphs_[start.line].double_spaced;
         const auto& chars = paragraphs_[start.line].chars;
         p.chars.assign(chars.begin() + static_cast<std::ptrdiff_t>(start.col),
                        chars.begin() + static_cast<std::ptrdiff_t>(end.col));
@@ -374,6 +384,7 @@ std::vector<Paragraph> Document::extract_range(DocPos start, DocPos end) const {
     for (std::size_t ln = start.line; ln <= end.line; ++ln) {
         Paragraph p;
         p.align = paragraphs_[ln].align;
+        p.double_spaced = paragraphs_[ln].double_spaced;
         const auto& chars = paragraphs_[ln].chars;
         if (ln == start.line) {
             p.chars.assign(chars.begin() + static_cast<std::ptrdiff_t>(start.col), chars.end());
@@ -541,10 +552,11 @@ DocumentStats Document::stats() const {
             st.pages++;
             effective_lines = 0;
         }
-        effective_lines++;
+        std::size_t line_cost = p.double_spaced ? 2 : 1;
+        effective_lines += line_cost;
         if (effective_lines > static_cast<std::size_t>(lines_per_page_)) {
             st.pages++;
-            effective_lines = 1;
+            effective_lines = line_cost;
         }
         st.chars += p.chars.size();
         bool in_word = false;

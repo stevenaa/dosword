@@ -137,6 +137,25 @@ void Editor::set_alignment(Alignment align) {
     doc_.set_dirty(true);
 }
 
+void Editor::toggle_double_spacing() {
+    push_undo();
+    std::size_t l0 = sel_.empty() ? cursor_.line : sel_.start().line;
+    std::size_t l1 = sel_.empty() ? cursor_.line : sel_.end().line;
+    bool all_double = true;
+    for (std::size_t ln = l0; ln <= l1; ++ln) {
+        if (!doc_.paragraph(ln).double_spaced) {
+            all_double = false;
+            break;
+        }
+    }
+    bool next = !all_double;
+    for (std::size_t ln = l0; ln <= l1; ++ln) {
+        doc_.paragraph(ln).double_spaced = next;
+    }
+    doc_.set_dirty(true);
+    status_message_ = next ? "Double spacing ON." : "Double spacing OFF.";
+}
+
 void Editor::toggle_page_break() {
     push_undo();
     auto& p = doc_.paragraph(cursor_.line);
@@ -364,7 +383,10 @@ std::vector<VisualRow> Editor::build_visual_rows(int wrap_width) const {
     for (std::size_t ln = 0; ln < doc_.line_count(); ++ln) {
         const auto& p = doc_.paragraph(ln);
         if (p.chars.empty()) {
-            rows.push_back(VisualRow{ln, 0, 0, 0, p.align, p.page_break_before});
+            rows.push_back(VisualRow{ln, 0, 0, 0, p.align, p.page_break_before, false});
+            if (p.double_spaced) {
+                rows.push_back(VisualRow{ln, 0, 0, 0, p.align, false, true});
+            }
             continue;
         }
         std::size_t start = 0;
@@ -398,13 +420,16 @@ std::vector<VisualRow> Editor::build_visual_rows(int wrap_width) const {
                 }
             }
             rows.push_back(VisualRow{ln, start, end, static_cast<std::size_t>(vis_w),
-                                     p.align, first_row && p.page_break_before});
+                                     p.align, first_row && p.page_break_before, false});
+            if (p.double_spaced) {
+                rows.push_back(VisualRow{ln, end, end, 0, p.align, false, true});
+            }
             start = end;
             first_row = false;
         }
     }
     if (rows.empty()) {
-        rows.push_back(VisualRow{0, 0, 0, 0, Alignment::Left, false});
+        rows.push_back(VisualRow{0, 0, 0, 0, Alignment::Left, false, false});
     }
     return rows;
 }
@@ -413,8 +438,15 @@ std::size_t Editor::cursor_visual_row(const std::vector<VisualRow>& rows, int& o
     int tab_w = doc_.tab_width();
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto& r = rows[i];
-        if (r.para_index != cursor_.line) continue;
-        bool is_last_for_para = (i + 1 == rows.size() || rows[i + 1].para_index != r.para_index);
+        if (r.para_index != cursor_.line || r.is_spacing_blank) continue;
+        bool is_last_for_para = true;
+        for (std::size_t j = i + 1; j < rows.size(); ++j) {
+            if (rows[j].para_index != r.para_index) break;
+            if (!rows[j].is_spacing_blank) {
+                is_last_for_para = false;
+                break;
+            }
+        }
         if ((cursor_.col >= r.start_col && cursor_.col < r.end_col) ||
             (is_last_for_para && cursor_.col >= r.start_col)) {
             const auto& chars = doc_.paragraph(r.para_index).chars;

@@ -12,6 +12,7 @@ struct Paragraph {
     std::vector<StyledChar> chars;
     Alignment align = Alignment::Left;
     bool page_break_before = false;
+    bool double_spaced = false;
 
     std::size_t length() const { return chars.size(); }
     bool empty() const { return chars.empty(); }

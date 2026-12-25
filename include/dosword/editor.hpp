@@ -22,6 +22,7 @@ struct VisualRow {
     std::size_t display_width = 0;
     Alignment align = Alignment::Left;
     bool page_break_before = false;
+    bool is_spacing_blank = false;
 };
 
 class Editor {
@@ -47,6 +48,7 @@ public:
     void toggle_attr(CharAttr flag);
     void clear_attrs();
     void set_alignment(Alignment align);
+    void toggle_double_spacing();
     void toggle_page_break();
 
     void insert_char(char ch);
